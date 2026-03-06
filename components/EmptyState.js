@@ -15,12 +15,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   emptyTitle: {
-    color: '#FFFFFF',
+    color: '#1A2138',
     fontSize: 18,
     fontWeight: '700',
   },
   emptyText: {
     marginTop: 6,
-    color: '#B6BED3',
+    color: '#7A839C',
   },
 });

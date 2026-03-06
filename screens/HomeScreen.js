@@ -1,12 +1,26 @@
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import DraggableFlatList from 'react-native-draggable-flatlist';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import EmptyState from '../components/EmptyState';
 import NoteCard from '../components/NoteCard';
 import { FILTER_OPTIONS } from '../utils/constants';
 
-export default function HomeScreen({ notes, onDelete, onToggleFavorite, navigation }) {
+function plainText(value) {
+  return (value || '')
+    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export default function HomeScreen({ notes, onDelete, onToggleFavorite, onReorder, navigation }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [isGrid, setIsGrid] = useState(true);
@@ -17,8 +31,9 @@ export default function HomeScreen({ notes, onDelete, onToggleFavorite, navigati
     const term = query.trim().toLowerCase();
 
     return notes.filter((note) => {
+      const normalizedContent = plainText(note.content).toLowerCase();
       const matchSearch =
-        note.title.toLowerCase().includes(term) || note.content.toLowerCase().includes(term);
+        note.title.toLowerCase().includes(term) || normalizedContent.includes(term);
 
       const updatedAt = new Date(note.updatedAt).getTime();
       const matchFilter =
@@ -40,18 +55,72 @@ export default function HomeScreen({ notes, onDelete, onToggleFavorite, navigati
     [onDelete]
   );
 
+  const handleQuickActions = useCallback(
+    (note, onStartDrag) => {
+      const actions = [
+        {
+          text: note.favorite ? 'Quitar favorita' : 'Marcar favorita',
+          onPress: () => onToggleFavorite(note.id),
+        },
+        {
+          text: 'Editar',
+          onPress: () => navigation.navigate('Editor', { noteId: note.id }),
+        },
+      ];
+
+      if (onStartDrag) {
+        actions.push({
+          text: 'Mover',
+          onPress: onStartDrag,
+        });
+      }
+
+      actions.push(
+        {
+          text: 'Eliminar',
+          style: 'destructive',
+          onPress: () => handleDelete(note.id),
+        },
+        { text: 'Cancelar', style: 'cancel' }
+      );
+
+      Alert.alert('Acciones rápidas', note.title || 'Sin título', actions);
+    },
+    [handleDelete, navigation, onToggleFavorite]
+  );
+
+  const canReorder = filter === 'all' && !query.trim();
+
+  const renderNoteItem = useCallback(
+    ({ item, drag, isActive }) => (
+      <View style={isGrid ? styles.gridItem : undefined}>
+        <NoteCard
+          note={item}
+          isGrid={isGrid}
+          isActive={Boolean(isActive)}
+          onOpen={(id) => navigation.navigate('Editor', { noteId: id })}
+          onDelete={handleDelete}
+          onToggleFavorite={onToggleFavorite}
+          onShowQuickActions={() => handleQuickActions(item)}
+          onStartDrag={canReorder ? drag : undefined}
+        />
+      </View>
+    ),
+    [canReorder, handleDelete, handleQuickActions, isGrid, navigation, onToggleFavorite]
+  );
+
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <View style={styles.container}>
         <Text style={styles.title}>Mis Notas</Text>
-        <Text style={styles.subtitle}>Organiza tus ideas con estilo</Text>
+        <Text style={styles.subtitle}>Simple, rápido y enfocado</Text>
 
         <TextInput
           value={query}
           onChangeText={setQuery}
           placeholder="Buscar por título o contenido"
-          placeholderTextColor="#8A8FA3"
+          placeholderTextColor="#9AA1B6"
           style={styles.searchInput}
         />
 
@@ -72,28 +141,40 @@ export default function HomeScreen({ notes, onDelete, onToggleFavorite, navigati
 
           <View style={styles.viewToggle}>
             <Text style={styles.viewLabel}>{isGrid ? 'Grid' : 'Lista'}</Text>
-            <Switch value={isGrid} onValueChange={setIsGrid} />
+            <Switch
+              value={isGrid}
+              onValueChange={setIsGrid}
+              trackColor={{ false: '#CCD1E0', true: '#B8C8FF' }}
+              thumbColor={isGrid ? '#2D3B68' : '#F6F7FB'}
+            />
           </View>
         </View>
 
-        <FlatList
-          data={filteredNotes}
-          key={isGrid ? 'grid' : 'list'}
-          numColumns={isGrid ? 2 : 1}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <NoteCard
-              note={item}
-              isGrid={isGrid}
-              onOpen={(id) => navigation.navigate('Editor', { noteId: id })}
-              onDelete={handleDelete}
-              onToggleFavorite={onToggleFavorite}
-            />
-          )}
-          contentContainerStyle={styles.listContent}
-          columnWrapperStyle={isGrid ? styles.gridRow : undefined}
-          ListEmptyComponent={<EmptyState />}
-        />
+        {canReorder ? (
+          <DraggableFlatList
+            key={isGrid ? 'drag-grid' : 'drag-list'}
+            data={filteredNotes}
+            numColumns={isGrid ? 2 : 1}
+            keyExtractor={(item) => item.id}
+            renderItem={renderNoteItem}
+            onDragEnd={({ data }) => onReorder(data.map((item) => item.id))}
+            contentContainerStyle={styles.listContent}
+            columnWrapperStyle={isGrid ? styles.gridRow : undefined}
+            ListEmptyComponent={<EmptyState />}
+            activationDistance={2}
+          />
+        ) : (
+          <FlatList
+            data={filteredNotes}
+            key={isGrid ? 'grid' : 'list'}
+            numColumns={isGrid ? 2 : 1}
+            keyExtractor={(item) => item.id}
+            renderItem={renderNoteItem}
+            contentContainerStyle={styles.listContent}
+            columnWrapperStyle={isGrid ? styles.gridRow : undefined}
+            ListEmptyComponent={<EmptyState />}
+          />
+        )}
 
         <Pressable style={styles.fab} onPress={() => navigation.navigate('Editor')}>
           <Text style={styles.fabText}>＋</Text>
@@ -106,34 +187,34 @@ export default function HomeScreen({ notes, onDelete, onToggleFavorite, navigati
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#11182F',
+    backgroundColor: '#F4F6FB',
   },
   container: {
     flex: 1,
     paddingHorizontal: 16,
     paddingTop: 8,
-    backgroundColor: '#11182F',
+    backgroundColor: '#F4F6FB',
   },
   title: {
-    fontSize: 30,
+    fontSize: 28,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: '#1A2138',
   },
   subtitle: {
     marginTop: 4,
     marginBottom: 14,
-    color: '#BDC5D9',
+    color: '#707A98',
     fontSize: 14,
   },
   searchInput: {
-    backgroundColor: '#1A2342',
+    backgroundColor: '#FFFFFF',
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    color: '#FFFFFF',
+    color: '#22283B',
     fontSize: 15,
     borderWidth: 1,
-    borderColor: '#2A355D',
+    borderColor: '#DFE3EF',
   },
   controlsRow: {
     marginTop: 12,
@@ -149,21 +230,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 20,
-    backgroundColor: '#1A2342',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#2A355D',
+    borderColor: '#E1E6F2',
   },
   filterChipActive: {
-    backgroundColor: '#79A6FF',
-    borderColor: '#79A6FF',
+    backgroundColor: '#1E2B52',
+    borderColor: '#1E2B52',
   },
   filterText: {
-    color: '#D3DAEB',
+    color: '#59617B',
     fontWeight: '600',
     fontSize: 13,
   },
   filterTextActive: {
-    color: '#0E1530',
+    color: '#FFFFFF',
   },
   viewToggle: {
     alignSelf: 'flex-end',
@@ -172,7 +253,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   viewLabel: {
-    color: '#D3DAEB',
+    color: '#5A637E',
     fontWeight: '700',
   },
   listContent: {
@@ -180,7 +261,11 @@ const styles = StyleSheet.create({
     paddingBottom: 90,
   },
   gridRow: {
-    justifyContent: 'space-between',
+    marginHorizontal: -4,
+  },
+  gridItem: {
+    flex: 1,
+    marginHorizontal: 4,
   },
   fab: {
     position: 'absolute',
@@ -189,14 +274,14 @@ const styles = StyleSheet.create({
     width: 58,
     height: 58,
     borderRadius: 29,
-    backgroundColor: '#79A6FF',
+    backgroundColor: '#1E2B52',
     justifyContent: 'center',
     alignItems: 'center',
   },
   fabText: {
     fontSize: 32,
     marginTop: -2,
-    color: '#0E1530',
+    color: '#FFFFFF',
     fontWeight: '500',
   },
 });

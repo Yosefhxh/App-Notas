@@ -1,5 +1,5 @@
 export const STORAGE_KEY = 'APP_NOTAS_ITEMS_V1';
-export const CARD_COLORS = ['#E8F3FF', '#F2ECFF', '#EAF9ED', '#FFF2E7', '#FFEFF4'];
+export const CARD_COLORS = ['#FFFFFF', '#F9FAFD', '#F8FAFF', '#FAFAFC', '#FDFBFF'];
 
 export const FILTER_OPTIONS = [
   { key: 'all', label: 'Todas' },
